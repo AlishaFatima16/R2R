@@ -33,6 +33,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://r2r:ci_password@localhost:5432/r2r
+      TEST_DATABASE_URL: postgresql://r2r:ci_password@localhost:5432/r2r
 
     steps:
       - uses: actions/checkout@v4
@@ -57,4 +58,4 @@ jobs:
         run: python -m pipeline.load.migrate --status
 
       - name: Tests
-        run: pytest
+        run: python -m pytest tests -ra

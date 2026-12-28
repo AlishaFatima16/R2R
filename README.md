@@ -40,7 +40,7 @@ Stage contracts are in [`docs/interfaces.md`](docs/interfaces.md); the data dict
 
 ## Quickstart
 
-Requires Python 3.11 or newer and PostgreSQL 16. Commands are for Windows PowerShell; on Linux or macOS use `source .venv/bin/activate` and `export` instead of `$env:`.
+Requires Python 3.11 or newer. PostgreSQL 16 is optional for CSV runs. Commands are for Windows PowerShell; on Linux or macOS use `source .venv/bin/activate` and `export` instead of `$env:`.
 
 ```powershell
 python -m venv .venv
@@ -91,6 +91,35 @@ those CSVs and writes the plots and [EDA findings](reports/eda/findings.md).
 Settings come from `.env` through `pydantic-settings` ([settings.py](src/pipeline/settings.py)). PyPI
 and OSV need no API key; the secret in `.env` is the database password. `requirements.txt` holds the
 exact library versions of the last run.
+
+### Five-minute Windows check
+
+From the repository root in a fresh PowerShell terminal, activate the installed environment.
+For an offline rehearsal run `python -m pipeline.viva`. It wraps the three bundled fixture
+pairs locally, timestamps the import and prints a fresh folder under `exports/`.
+These are fixture results. For a live run, give each new selection a fresh label and folder.
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+$label = "viva-" + (Get-Date -Format yyyyMMddHHmmss)
+$env:CSV_DIR = "exports/$label/csv"
+$demo = @("--packages","requests:A","urllib3:A","flask:B","--run-label",$label,"--projects-only","--output","csv")
+python -m pipeline.orchestrate @demo
+python -m pipeline.validate.check fixtures/pypi_json/requests.json
+python -m pipeline.validate.check fixtures/bad/missing_field.json
+python -m pipeline.orchestrate @demo --skip-fetch
+python -c "import os,pandas as pd; d=pd.read_csv(os.environ['CSV_DIR']+'/release.csv', dtype=str, keep_default_na=False); print(d[['canonical_name','version']].head()); print(d.groupby('canonical_name').size())"
+python -m pipeline.eda --out "exports/$label/eda"
+```
+
+The missing name intentionally exits 1. A fetch failure also exits 1 and requires a retry
+with the same label before interpreting the results. Replay reads the whole label.
+CSV upserts retain older keys absent from a later batch. Row counts describe the current
+batch, including repeated advisory IDs across packages. Validation errors can outnumber
+rejected records. Malformed pages and HTTP failures are reported separately.
+The three demonstration tiers are illustrative. Use the seed file and a fresh CSV directory
+for the study. The checked-in charts describe an earlier export.
+
 
 ## Reference run (15 Nov 2026)
 

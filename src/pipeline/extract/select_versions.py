@@ -12,12 +12,26 @@ from __future__ import annotations
 NAMED_EVENTS = ("introduced", "fixed", "last_affected")
 
 
+def _objects(parent, key):
+    """Ignore malformed children here. Validation reports them from the saved body."""
+    children = parent.get(key) if isinstance(parent, dict) else None
+    if isinstance(children, list):
+        yield from (item for item in children if isinstance(item, dict))
+
+
 def upload_times(project_body: dict) -> dict[str, str]:
     """version -> the latest upload time string of its files ('' if it has no files)."""
-    releases = project_body.get("releases") or {}
+    releases = project_body.get("releases") if isinstance(project_body, dict) else None
+    if not isinstance(releases, dict):
+        return {}
     times = {}
     for version, files in releases.items():
-        stamps = [f.get("upload_time_iso_8601") or "" for f in files or [] if isinstance(f, dict)]
+        if not isinstance(files, list):
+            continue
+        stamps = [
+            f["upload_time_iso_8601"] for f in files
+            if isinstance(f, dict) and isinstance(f.get("upload_time_iso_8601"), str)
+        ]
         times[version] = max(stamps, default="")
     return times
 
@@ -25,14 +39,14 @@ def upload_times(project_body: dict) -> dict[str, str]:
 def versions_named_by_osv(osv_bodies: list[dict]) -> set[str]:
     named = set()
     for body in osv_bodies:
-        for vuln in (body or {}).get("vulns", []):
-            for affected in vuln.get("affected", []):
-                for rng in affected.get("ranges", []):
+        for vuln in _objects(body, "vulns"):
+            for affected in _objects(vuln, "affected"):
+                for rng in _objects(affected, "ranges"):
                     if rng.get("type") == "GIT":
                         continue  # commit hashes, not release versions
-                    for event in rng.get("events", []):
+                    for event in _objects(rng, "events"):
                         for key in NAMED_EVENTS:
-                            if event.get(key):
+                            if isinstance(event.get(key), str) and event[key]:
                                 named.add(event[key])
     return named
 
