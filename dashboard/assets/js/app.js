@@ -128,7 +128,7 @@ document.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------------------- startup
 function sideFoot(d) {
   $("side-foot").replaceChildren(
-    h("div", null, h("b", null, d.is_sample ? "Sample data" : "Live export")),
+    h("div", null, h("b", null, d.is_sample ? "Sample data" : "Saved export")),
     h("div", null, `Updated ${fmt.date(d.generated_at)}`),
     h("div", null, d.run_id != null ? `Pipeline run #${d.run_id}` : "No pipeline run"));
 }

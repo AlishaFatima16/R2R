@@ -133,3 +133,18 @@ def test_tables_are_read_from_csv(tables, tmp_path):
 def test_missing_csv_explains_what_to_run(tmp_path):
     with pytest.raises(SystemExit, match="--output csv"):
         eda.read_tables(tmp_path)
+
+
+def test_no_dated_issues_has_a_readable_report(tables, tmp_path):
+    tables["vulnerability"]["withdrawn_at"] = pd.Timestamp("2024-01-01", tz="UTC")
+    text = eda.report(tables, tmp_path)
+    assert "No dated Tier A advisories" in text
+    assert "4 Tier A releases" in text
+    assert "nan" not in text.lower()
+
+
+def test_withdrawn_alias_cannot_supply_a_fix(tables):
+    tables["vulnerability"].loc[0, "withdrawn_at"] = pd.Timestamp("2024-01-01", tz="UTC")
+    events = tables["affected_event"]
+    tables["affected_event"] = events[events["vulnerability_id"] == "GHSA-1"]
+    assert eda.fix_delay_days(tables).empty

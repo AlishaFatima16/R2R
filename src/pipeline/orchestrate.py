@@ -177,6 +177,7 @@ class BatchStats:
     not_found: int = 0
     other_status: int = 0
     quarantined: int = 0
+    malformed_osv_pages: int = 0
 
 
 def build_batch(
@@ -229,6 +230,8 @@ def build_batch(
 
         elif record.source == osv_adapter.SOURCE:
             page = validate_osv_page(body, raw_id)
+            if any(row["field_path"] in ("", "vulns") for row in page.quarantine):
+                stats.malformed_osv_pages += 1
             batch.osv_pages.append(
                 OsvPageItem(name, raw_id, page.vulns)
             )
@@ -495,7 +498,8 @@ def print_summary(summary: RunSummary, log=print) -> None:
         f"  404s: {summary.stats.not_found}, "
         f"other statuses: {summary.stats.other_status}"
     )
-    log(f"  quarantined records: {summary.stats.quarantined}")
+    log(f"  validation errors: {summary.stats.quarantined}")
+    log(f"  malformed OSV pages: {summary.stats.malformed_osv_pages}")
     log(f"  fetch failures: {len(summary.fetch_failures)}")
 
     for table, result in summary.load_results.items():
@@ -573,6 +577,11 @@ def main(argv=None) -> int:
     if args.skip_fetch and not args.run_label:
         parser.error("--skip-fetch needs --run-label (which run's raw files to replay)")
 
+    if args.skip_fetch and not any(
+        args.root.glob(f"data/raw/*/{args.run_label}/*.jsonl.gz")
+    ):
+        parser.error("no saved responses for this run label and root")
+
     settings = Settings()
     options = {
         "transform": _connected_transform(),
@@ -587,7 +596,11 @@ def main(argv=None) -> int:
         summary = run_pipeline(
             None, seed, args.root, args.run_label, ops=store.ops(), **options
         )
-        summary.advisory_counts.to_csv(settings.csv_dir / "row_counts.csv", index=False)
+        counts = settings.csv_dir / "row_counts.csv"
+        counts.parent.mkdir(parents=True, exist_ok=True)
+        partial = counts.with_suffix(".tmp")
+        summary.advisory_counts.to_csv(partial, index=False, lineterminator="\n")
+        partial.replace(counts)
         print(f"CSV files are in {settings.csv_dir}")
     else:
         if not settings.database_url:

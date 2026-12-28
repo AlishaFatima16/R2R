@@ -11,14 +11,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import AliasChoices, Field, ValidationError, field_validator
 
 from pipeline.validate.common import Contract, as_utc
 from pipeline.validate.errors import quarantine_row, rows_from_error
 
 
 class PypiFile(Contract):
-    upload_time_iso_8601: datetime | None = None
+    upload_time_iso_8601: datetime | None = Field(
+        default=None, validation_alias=AliasChoices("upload_time_iso_8601", "upload_time")
+    )
     yanked: bool = False
     yanked_reason: str | None = None
     requires_python: str | None = None

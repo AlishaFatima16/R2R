@@ -79,7 +79,13 @@ def transform(batch) -> object:
         for page in batch.osv_pages
         for advisory in page.vulns
     ]
-    frames.update(transform_advisories(advisory_items, frames.get("release")))
+    # Select the complete newest record before expanding aliases and ranges.
+    # Deduplicating individual child rows would retain obsolete fixes and versions.
+    latest = {}
+    for advisory, raw_id in advisory_items:
+        if advisory.id not in latest or advisory.modified >= latest[advisory.id][0].modified:
+            latest[advisory.id] = (advisory, raw_id)
+    frames.update(transform_advisories(list(latest.values()), frames.get("release")))
     from pipeline.orchestrate import TransformResult
 
     frames = _dedupe(frames)
