@@ -72,6 +72,26 @@ copy .env.example .env
 
 Run the tests with `python -m pytest tests`. The database tests need an **empty** database, so point `DATABASE_URL` at a separate one (for example `r2r_test`) while testing. CI (GitHub Actions) runs lint, migrations (twice, to prove they are idempotent) and the tests on Python 3.12 and 3.14.
 
+## Run it without a database (CSV output)
+
+```powershell
+python -m pipeline.orchestrate --seed-file config\seed.txt --run-label viva --projects-only --output csv
+python -m pipeline.eda
+```
+
+The first command calls the live PyPI and OSV APIs (about 5 minutes), validates every record with
+Pydantic, transforms it with pandas and writes one CSV per table to `exports/csv/`. The second reads
+those CSVs and writes the plots and [EDA findings](reports/eda/findings.md).
+
+- **Rerunning adds no duplicates.** Rows are matched on the same natural keys as the database.
+- **Row counts** are in `exports/csv/row_counts.csv`: received = rejected + duplicates + saved.
+- **See a rejected record:** `python -m pipeline.validate.check fixtures/bad/missing_field.json`
+- `--projects-only` skips the per-release requests, so `dependency.csv` stays empty.
+
+Settings come from `.env` through `pydantic-settings` ([settings.py](src/pipeline/settings.py)). PyPI
+and OSV need no API key; the secret in `.env` is the database password. `requirements.txt` holds the
+exact library versions of the last run.
+
 ## Reference run (15 Nov 2026)
 
 120 seed packages, 1,058 packages in total (with dependency stubs), about 20,400 releases, 77,000 dependencies, 2,422 advisories, 705,943 release-vs-advisory rows, and 42,340 resolved dependency nodes (depth up to 7). Re-running on a loaded database changes nothing (idempotent loads). Counts will drift because PyPI and OSV are live sources.

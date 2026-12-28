@@ -1,0 +1,17 @@
+# Exact versions this project was last run with (Python 3.12), so results can be reproduced.
+# Install with:  pip install -r requirements.txt
+#                pip install --no-deps -e .
+matplotlib==3.11.2
+packaging==26.4
+pandas==3.1.2
+psycopg[binary]==3.3.11
+pyarrow==27.0.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+pytest==9.2.0
+pytest-cov==7.1.0
+python-dotenv==1.2.5
+pyyaml==6.0.5
+requests==2.34.2
+ruff==0.17.8
+sqlalchemy==2.1.10

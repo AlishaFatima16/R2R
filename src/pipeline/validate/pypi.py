@@ -30,8 +30,8 @@ class PypiFile(Contract):
 
 
 class PypiInfo(Contract):
-    name: str
-    version: str
+    name: str = Field(min_length=1)
+    version: str = Field(min_length=1)
     summary: str | None = None
     home_page: str | None = None
     project_urls: dict[str, str] | None = None
@@ -59,14 +59,14 @@ class PypiVulnerability(Contract):
 
 class PypiProject(Contract):
     info: PypiInfo
-    last_serial: int | None = None
+    last_serial: int | None = Field(default=None, ge=0)
     releases: dict[str, list[PypiFile]] = Field(default_factory=dict)
     vulnerabilities: list[PypiVulnerability] = Field(default_factory=list)
 
 
 class PypiVersion(Contract):
     info: PypiInfo
-    last_serial: int | None = None
+    last_serial: int | None = Field(default=None, ge=0)
     urls: list[PypiFile] = Field(default_factory=list)
     vulnerabilities: list[PypiVulnerability] = Field(default_factory=list)
 

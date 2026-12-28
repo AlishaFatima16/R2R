@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import sys
 from pathlib import Path
 
 import psycopg
-from dotenv import load_dotenv
+
+from pipeline.settings import Settings
 
 DEFAULT_DIR = Path(__file__).resolve().parents[3] / "migrations"
 
@@ -96,8 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--database-url", default=None, help="overrides DATABASE_URL")
     args = parser.parse_args(argv)
 
-    load_dotenv()
-    database_url = args.database_url or os.environ.get("DATABASE_URL")
+    secret = Settings().database_url
+    database_url = args.database_url or (secret.get_secret_value() if secret else None)
     if not database_url:
         print("DATABASE_URL is not set. Copy .env.example to .env and fill it in.")
         return 2
