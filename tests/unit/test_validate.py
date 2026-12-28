@@ -154,3 +154,37 @@ def test_an_unknown_range_type_is_invalid():
 def test_aliases_as_a_string_is_a_type_error():
     result = validate_osv_page({"vulns": [good_vuln(aliases="CVE-1")]}, 1)
     assert reasons(result.quarantine) == [("type_error", "vulns[0].aliases")]
+
+
+def test_field_constraints_name_the_rule_that_was_broken():
+    from pipeline.validate.pypi import validate_pypi_project
+
+    body = {"info": {"name": "", "version": "1.0"}, "last_serial": -1}
+    rows = validate_pypi_project(body, 1).quarantine
+    assert {row["field_path"]: row["reason_code"] for row in rows} == {
+        "info.name": "invalid_value",
+        "last_serial": "invalid_value",
+    }
+    assert "at least 1 character" in rows[0]["message"]
+
+
+def test_check_command_shows_a_rejected_record(capsys):
+    from pathlib import Path
+
+    from pipeline.validate.check import main
+
+    bad = Path(__file__).parents[2] / "fixtures" / "bad"
+    assert main([str(bad / "missing_field.json")]) == 1
+    out = capsys.readouterr().out
+    assert "REJECTED" in out and "info.name" in out and "missing_field" in out
+    assert main([str(bad / "malformed_identifier.json")]) == 1
+    assert "<DATABASE>-<ENTRY>" in capsys.readouterr().out
+
+
+def test_check_command_accepts_a_good_record(capsys):
+    from pathlib import Path
+
+    from pipeline.validate.check import main
+
+    assert main([str(Path(__file__).parents[2] / "fixtures" / "pypi_json" / "six.json")]) == 0
+    assert "ACCEPTED" in capsys.readouterr().out

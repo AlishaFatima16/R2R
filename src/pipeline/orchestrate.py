@@ -4,6 +4,7 @@
     python -m pipeline.orchestrate --seed-file config/seed.txt
     python -m pipeline.orchestrate --packages six:A flask:A
     python -m pipeline.orchestrate --seed-file config/seed.txt --skip-fetch --run-label run-12
+    python -m pipeline.orchestrate --packages six:A flask:A --output csv --projects-only
 
 The transform is a plug-in: a function that takes a ValidatedBatch and returns a
 TransformResult.
@@ -16,7 +17,6 @@ import hashlib
 import importlib
 import importlib.util
 import json
-import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -34,6 +34,8 @@ from pipeline.extract.names import canonical_name
 from pipeline.extract.raw_writer import body_sha256, read_lines
 from pipeline.extract.records import RawRecord
 from pipeline.extract.run import DEFAULT_RELEASE_LIMIT, extract_packages
+from pipeline.quality.row_counts import advisory_counts
+from pipeline.settings import Settings
 from pipeline.validate.depsdev import validate_depsdev
 from pipeline.validate.errors import quarantine_row
 from pipeline.validate.osv import OsvVuln, validate_osv_page
@@ -354,6 +356,7 @@ class RunSummary:
     fetch_failures: dict[str, str] = field(default_factory=dict)
     load_results: dict = field(default_factory=dict)
     transform_connected: bool = True
+    advisory_counts: pd.DataFrame | None = None
 
 
 def run_pipeline(
@@ -450,6 +453,8 @@ def run_pipeline(
                 ops.load({"quarantine": frame}, conn, run_id)
             )
 
+        summary.advisory_counts = advisory_counts(batch, quarantine, result.frames)
+
         if result.frames:
             summary.load_results.update(
                 ops.load(result.frames, conn, run_id)
@@ -499,6 +504,10 @@ def print_summary(summary: RunSummary, log=print) -> None:
             f"{result.updated} updated, {result.unchanged} unchanged"
         )
 
+    if summary.advisory_counts is not None:
+        log("  advisories received, and what happened to them:")
+        log("    " + summary.advisory_counts.to_string(index=False).replace("\n", "\n    "))
+
     if not summary.transform_connected:
         log(
             "  NOTE: the transform is not connected yet, "
@@ -536,6 +545,17 @@ def main(argv=None) -> int:
         type=int,
         default=DEFAULT_RELEASE_LIMIT,
     )
+    parser.add_argument(
+        "--projects-only",
+        action="store_true",
+        help="two requests per package: skip the per-release details and dependency graphs",
+    )
+    parser.add_argument(
+        "--output",
+        choices=("postgres", "csv"),
+        default="postgres",
+        help="where to save the tables (csv needs no database)",
+    )
     parser.add_argument("--root", type=Path, default=Path("."))
 
     args = parser.parse_args(argv)
@@ -553,28 +573,32 @@ def main(argv=None) -> int:
     if args.skip_fetch and not args.run_label:
         parser.error("--skip-fetch needs --run-label (which run's raw files to replay)")
 
-    import psycopg
-    from dotenv import load_dotenv
+    settings = Settings()
+    options = {
+        "transform": _connected_transform(),
+        "release_limit": None if args.projects_only else args.release_limit,
+        "fetch": not args.skip_fetch,
+    }
 
-    load_dotenv()
+    if args.output == "csv":
+        from pipeline.load.csv_store import CsvStore
 
-    url = os.environ.get("DATABASE_URL")
-
-    if not url:
-        parser.error("DATABASE_URL is not set (see .env.example)")
-
-    transform = _connected_transform()
-
-    with psycopg.connect(url, autocommit=True) as conn:
+        store = CsvStore(settings.csv_dir)
         summary = run_pipeline(
-            conn,
-            seed,
-            args.root,
-            args.run_label,
-            transform=transform,
-            release_limit=args.release_limit,
-            fetch=not args.skip_fetch,
+            None, seed, args.root, args.run_label, ops=store.ops(), **options
         )
+        summary.advisory_counts.to_csv(settings.csv_dir / "row_counts.csv", index=False)
+        print(f"CSV files are in {settings.csv_dir}")
+    else:
+        if not settings.database_url:
+            parser.error("DATABASE_URL is not set (see .env.example)")
+
+        import psycopg
+
+        with psycopg.connect(
+            settings.database_url.get_secret_value(), autocommit=True
+        ) as conn:
+            summary = run_pipeline(conn, seed, args.root, args.run_label, **options)
 
     print_summary(summary)
 

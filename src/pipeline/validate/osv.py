@@ -57,8 +57,8 @@ class OsvRange(Contract):
 
 
 class OsvPackage(Contract):
-    name: str
-    ecosystem: str
+    name: str = Field(min_length=1)
+    ecosystem: str = Field(min_length=1)
 
 
 class OsvAffected(Contract):
