@@ -1,6 +1,6 @@
 ﻿# R2R (Raw to Real): PyPI Supply-Chain Risk Observatory
 
-An ETL and EDA pipeline for Python supply-chain risk. It pulls package, release, dependency and advisory data from public APIs, validates it with Pydantic, transforms it with pandas, loads it into PostgreSQL, and serves the results in a web dashboard. The output is designed to be reused as an ML-ready dataset in later projects.
+An ETL and EDA pipeline for Python supply-chain risk. It pulls package, release, dependency and advisory data from public APIs, validates it with Pydantic and transforms it with pandas. For the Project 1 demo, it writes CSV files for EDA. The PostgreSQL workflow supplies the web dashboard. The output is designed to be reused as an ML-ready dataset in later projects.
 
 **Live dashboard:** https://alishafatima16.github.io/R2R/
 
@@ -18,8 +18,9 @@ For about 120 popular PyPI packages (tier A: most downloaded; tier B: extra pack
 
 ```text
 APIs -> source adapters -> raw files (data/raw, never committed) -> Pydantic validation
-     -> quarantine (bad records, with a reason) / pandas transform -> PostgreSQL
-     -> SQL views -> dashboard export (JSON) -> static web app
+     -> quarantine (bad records with a reason) / pandas transform
+     -> CSV files -> pandas EDA -> plots and findings
+     -> PostgreSQL -> SQL views -> dashboard export (JSON) -> static web app
 ```
 
 Stage contracts are in [`docs/interfaces.md`](docs/interfaces.md); the data dictionary is in [`docs/data_dictionary.md`](docs/data_dictionary.md); the ER diagram is in [`docs/er_diagram.md`](docs/er_diagram.md).
@@ -70,26 +71,33 @@ copy .env.example .env
    ```
    Then open http://localhost:8000. See [`dashboard/README.md`](dashboard/README.md).
 
-Run the tests with `python -m pytest tests`. The database tests need an **empty** database, so point `DATABASE_URL` at a separate one (for example `r2r_test`) while testing. CI (GitHub Actions) runs lint, migrations (twice, to prove they are idempotent) and the tests on Python 3.12 and 3.14.
+Run the tests with `python -m pytest tests -ra`. For all 24 database tests, create a separate
+empty test database, set `$env:TEST_DATABASE_URL` to its connection URL, and set
+`$env:DATABASE_URL = $env:TEST_DATABASE_URL` in that test terminal before running
+`python -m pipeline.load.migrate`. Then run the tests. With only `DATABASE_URL` the database
+tests are skipped. CI sets both URLs to its temporary PostgreSQL service, applies migrations
+twice and tests Python 3.12 and 3.14.
 
 ## Run it without a database (CSV output)
 
 ```powershell
-python -m pipeline.orchestrate --seed-file config\seed.txt --run-label viva --projects-only --output csv
-python -m pipeline.eda
+$study = "study-" + (Get-Date -Format yyyyMMddHHmmss)
+$env:CSV_DIR = "exports/$study/csv"
+python -m pipeline.orchestrate --seed-file config\seed.txt --run-label $study --projects-only --output csv
+if ($LASTEXITCODE -eq 0) { python -m pipeline.eda --out "exports/$study/eda" }
 ```
 
-The first command calls the live PyPI and OSV APIs (about 5 minutes), validates every record with
-Pydantic, transforms it with pandas and writes one CSV per table to `exports/csv/`. The second reads
-those CSVs and writes the plots and [EDA findings](reports/eda/findings.md).
+The extraction command calls the live PyPI and OSV APIs (about 5 minutes), validates every record with
+Pydantic, transforms it with pandas and writes one CSV per table to the selected CSV folder.
+After a successful run, EDA reads those CSVs and saves the plots and findings beside that folder.
 
 - **Rerunning adds no duplicates.** Rows are matched on the same natural keys as the database.
-- **Row counts** are in `exports/csv/row_counts.csv`: received = rejected + duplicates + saved.
-- **See a rejected record:** `python -m pipeline.validate.check fixtures/bad/missing_field.json`
+- **Row counts** are in `row_counts.csv` in the CSV folder. Received = rejected + duplicates + saved.
+- **Inspect a rejected record with** `python -m pipeline.validate.check fixtures/bad/missing_field.json`
 - `--projects-only` skips the per-release requests, so `dependency.csv` stays empty.
 
 Settings come from `.env` through `pydantic-settings` ([settings.py](src/pipeline/settings.py)). PyPI
-and OSV need no API key; the secret in `.env` is the database password. `requirements.txt` holds the
+and OSV accept these requests without an API key. Keep actual database credentials in `.env`. `requirements.txt` holds the
 exact library versions of the last run.
 
 ### Five-minute Windows check
@@ -118,12 +126,27 @@ CSV upserts retain older keys absent from a later batch. Row counts describe the
 batch, including repeated advisory IDs across packages. Validation errors can outnumber
 rejected records. Malformed pages and HTTP failures are reported separately.
 The three demonstration tiers are illustrative. Use the seed file and a fresh CSV directory
-for the study. The checked-in charts describe an earlier export.
+for the study. The checked-in charts describe the dated study below.
 
 
-## Reference run (15 Nov 2026)
+## Which release count should I quote?
 
-120 seed packages, 1,058 packages in total (with dependency stubs), about 20,400 releases, 77,000 dependencies, 2,422 advisories, 705,943 release-vs-advisory rows, and 42,340 resolved dependency nodes (depth up to 7). Re-running on a loaded database changes nothing (idempotent loads). Counts will drift because PyPI and OSV are live sources.
+| Saved result | Source date (UTC) | Version | All 120 packages | 80 Tier A packages |
+|---|---|---|---:|---:|
+| [Dashboard](dashboard/data/overview.json) | 15 Nov 2026 | [Pipeline run 11](dashboard/data/pipeline.json) | 20,384 | 13,765 |
+| [CSV study](reports/eda/findings.md) | 28 Dec 2026 | `5fcce618c83c` | 20,773 | 13,992 |
+
+Quote the date, source and tier with each count. The dashboard uses its saved database export.
+The December study used the seed file with `--projects-only`. It received 2,572 advisory
+records, rejected 0 and removed 22 duplicates, leaving 2,550 records before EDA groups aliases.
+The earlier [20,770 figure](https://github.com/AlishaFatima16/R2R/blob/c03959afcfcbfb47dc3f51e70cbff34dfe25529b/reports/eda/findings.md)
+has no recorded extraction date.
+
+The pipeline records the latest batch's original fetch date and a fingerprint of the eight
+EDA CSV inputs in `snapshot.json`. The report and plots show the first 12 characters of
+that fingerprint. A replay uses the original response dates. Use a new CSV directory for
+each study because a reused folder can retain rows from earlier batches. Fixture imports
+and CSVs without matching metadata are labelled explicitly.
 
 ## How the data is kept honest
 

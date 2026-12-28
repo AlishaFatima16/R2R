@@ -25,10 +25,22 @@ export function overview(ctx) {
     const hl = d.headline;
     const sample = Boolean(d.is_sample);
     ctx.setBanner(d.is_sample);
-    meta.textContent = `Generated ${fmt.dateTime(d.generated_at)}${d.run_id != null ? ` · pipeline run #${d.run_id}` : ""}`;
+    const version = d.run_id == null ? "Saved export" : `Run #${d.run_id}`;
+    const exported = `Exported ${fmt.dateTime(d.generated_at)}`;
+    meta.textContent = sample ? "Sample data" : `${version} · ${exported}`;
+    if (!sample && d.run_id != null) {
+      getJSON("pipeline.json").then((p) => {
+        // Display the collection window only when both files belong to this export.
+        if (p.run?.id !== d.run_id || p.generated_at !== d.generated_at || !p.run.started_at) return;
+        const from = fmt.date(p.run.started_at);
+        const to = fmt.date(p.run.finished_at || p.run.started_at);
+        const span = from === to ? from : `${from} to ${to}`;
+        meta.textContent = `${version} · Pipeline date ${span} UTC · ${exported}`;
+      }).catch(() => {}); // The export timestamp is still available if run metadata is missing.
+    }
     stats.replaceChildren(
       stat("Packages tracked", fmt.int(hl.packages), `${fmt.int(hl.packages_tier_a)} tier A · ${fmt.int(hl.packages_tier_b)} tier B`, { sample }),
-      stat("Releases", fmt.int(hl.releases), `${fmt.int(hl.releases_tier_a)} of them in tier A`, { sample }),
+      stat("Releases · all tiers", fmt.int(hl.releases), `${fmt.int(hl.releases_tier_a)} of them in tier A`, { sample }),
       stat("Advisories", fmt.int(hl.advisories), `${fmt.int(hl.advisory_records)} records, merged where they share a CVE, GHSA or PYSEC alias`, { tierA: true, sample }),
       stat("Releases affected", hl.share_affected == null ? "n/a" : fmt.pct(hl.share_affected, 1),
         `${fmt.int(hl.affected_releases)} of ${fmt.int(hl.releases_tier_a)} fall in the affected range of at least one advisory`, { tierA: true, sample }),
@@ -47,7 +59,7 @@ export function overview(ctx) {
 
   return h("div", { class: "view" },
     h("div", { class: "page-head" },
-      h("div", null, h("h1", null, "Overview"), h("p", { class: "lede" }, "How exposed the PyPI ecosystem is to published vulnerabilities, from live PyPI and OSV data.")), meta),
+      h("div", null, h("h1", null, "Overview"), h("p", { class: "lede" }, "Published vulnerabilities in the tracked PyPI packages. These figures come from a saved PyPI and OSV export.")), meta),
     stats,
     h("div", { class: "grid-2" },
       panel({ title: "Advisories published per year", sub: "Unique advisories affecting tier A packages, by severity", aside: aside("tier A only") },

@@ -36,6 +36,7 @@ from pipeline.extract.records import RawRecord
 from pipeline.extract.run import DEFAULT_RELEASE_LIMIT, extract_packages
 from pipeline.quality.row_counts import advisory_counts
 from pipeline.settings import Settings
+from pipeline.snapshot import batch_source, save_snapshot
 from pipeline.validate.depsdev import validate_depsdev
 from pipeline.validate.errors import quarantine_row
 from pipeline.validate.osv import OsvVuln, validate_osv_page
@@ -360,6 +361,7 @@ class RunSummary:
     load_results: dict = field(default_factory=dict)
     transform_connected: bool = True
     advisory_counts: pd.DataFrame | None = None
+    input_source: str = "Extraction date unknown"
 
 
 def run_pipeline(
@@ -414,6 +416,7 @@ def run_pipeline(
 
         records = scan_raw(root, label)
         summary.raw_lines = len(records)
+        summary.input_source = batch_source(records)
 
         raw_ids: dict[tuple[str, int], int] = {}
 
@@ -601,6 +604,7 @@ def main(argv=None) -> int:
         partial = counts.with_suffix(".tmp")
         summary.advisory_counts.to_csv(partial, index=False, lineterminator="\n")
         partial.replace(counts)
+        save_snapshot(settings.csv_dir, summary.input_source, len(summary.fetch_failures))
         print(f"CSV files are in {settings.csv_dir}")
     else:
         if not settings.database_url:
